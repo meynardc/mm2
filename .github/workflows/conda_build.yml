@@ -40,10 +40,12 @@ jobs:
       run: conda install -y -q doxygen ${{ runner.os == 'Linux' && 'patchelf' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
 
     - name: Configure
-      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      run: cmake -S . -B build ${{ runner.os != 'Windows' && '-G Ninja' || '' }} -DCMAKE_BUILD_TYPE=Release
 
-    - name: Build MMVII (generated code, then library and executable)
-      run: ninja -C build -k 0 full
+    # --build also works with the Visual Studio generator of Windows, where the nested build of the target full
+    # is fine (with Ninja it regenerates build.ninja while the outer ninja holds it: "Permission denied")
+    - name: Build MMVII (full)
+      run: cmake --build build --config Release --target full
 
     - name: MMVII Bench 1
       working-directory: bin
@@ -65,7 +67,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then PY=$(cygpath -m "$PY"); fi
           # same build directory: only the module is compiled again, the library objects are reused
           cmake -S . -B build -U'*Python*' -U'*pybind11*' -DPython_EXECUTABLE="$PY"
-          ninja -C build apib11_wheel_portable ${{ runner.os == 'Linux' && 'apib11_wheel' || '' }}
+          cmake --build build --config Release --target apib11_wheel_portable ${{ runner.os == 'Linux' && 'apib11_wheel' || '' }}
           cp build/apib11/portable/*.whl raw/
           if [ "$RUNNER_OS" = Linux ]; then
             mkdir -p wheelhouse/conda-$V && cp build/apib11/dist/* wheelhouse/conda-$V/
