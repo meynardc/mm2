@@ -36,8 +36,8 @@ jobs:
         conda-remove-defaults: true
 
     - name: Tools of the Python API
-      # nothing needed at configure time; installed here only to keep conda quiet during the builds below
-      run: conda install -y -q doxygen ${{ runner.os == 'Linux' && 'patchelf' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
+      # doxygen: docstrings of the module; pip: to install the repair tools of the wheels (the environment has none)
+      run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
 
     - name: Configure
       run: cmake -S . -B build ${{ runner.os != 'Windows' && '-G Ninja' || '' }} -DCMAKE_BUILD_TYPE=Release
