@@ -315,6 +315,9 @@ add_custom_target(rebuild
   VERBATIM USES_TERMINAL
 )
 
+## apib11 : Python API, targets apib11 and apib11_deps (never built by default, tools looked for without failing)
+add_subdirectory(apib11 EXCLUDE_FROM_ALL)
+
 ## HelpByCmd : help of the commands, .md -> .tex (pandoc) -> .pdf (pdflatex). Unix only for now.
 ## Every build of MMVII tries to update it (target HelpByCmd_opt, never an error) ; the PDF are not versioned.
 ## Without pdflatex nothing is done, without pandoc only the .tex -> .pdf step is.

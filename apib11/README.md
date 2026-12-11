@@ -5,21 +5,24 @@ MicMac v2 Python3 API
 Dependencies
 ------------
 
-Python (>= 3.7) and doxygen (generates the documentation of the module), see "Python API (apib11)" in the main README.md:
+Python, pybind11, numpy and doxygen (generates the documentation of the module), see "Python API (apib11)" in the main README.md.
+In the build directory of MMVII, once (conda install in the environment of the build, then reconfigure):
 
-    conda install python pip doxygen      (in the mmvii environment)
-
-pybind11 and numpy are installed by pip itself when building the wheel.
+    ninja apib11_deps
 
 
 Compilation
 -----------
 
-First, compile MMv2 and its library, with the dependency provider (MMVII_DEPS) you will use here:
+The module is the target `apib11` of the main build, in the build directory of MMVII (`make apib11` as well):
 
-    cmake --build build --target P2007 MMVII
+    ninja apib11
 
-Then, in 'apib11' directory and the conda environment:
+It builds MMVII and its library if needed, then `_MMVII*.so` in this directory (`APIB11_OUTPUT_DIR` changes it).
+To use it from the sources: `PYTHONPATH=<this directory> python -c "import MMVII"`.
+
+A wheel, in this directory and the conda environment (builds the whole library in a temporary directory,
+`MMVII_BUILD_DIR=<builddir>` reuses an existing build directory):
 
     pip wheel . --no-deps -w dist/
 

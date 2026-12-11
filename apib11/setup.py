@@ -50,7 +50,7 @@ class CMakeBuild(build_ext):
         # pybind11 of the build environment (pyproject.toml), not searched by CMake otherwise
         import pybind11
         cmake_args = [
-            f"-DCMAKE_LIBRARY_OUTPUT_DIRECTORY={extdir}{os.sep}",
+            f"-DAPIB11_OUTPUT_DIR={extdir}",
             f"-DPYTHON_EXECUTABLE={sys.executable}",
             f"-DPython_EXECUTABLE={sys.executable}",  # same interpreter for FindPython (PYBIND11_FINDPYTHON)
             f"-Dpybind11_DIR={pybind11.get_cmake_dir()}",
@@ -118,15 +118,21 @@ class CMakeBuild(build_ext):
                 # CMake 3.12+ only.
                 build_args += [f"-j{self.parallel}"]
 
-        build_temp = Path(self.build_temp) / ext.name
-        if not build_temp.exists():
-            build_temp.mkdir(parents=True)
+        # MMVII_BUILD_DIR: an existing build directory of MMVII, reused as it is (generator, build type, compiler)
+        reuse = os.environ.get("MMVII_BUILD_DIR")
+        if reuse:
+            build_temp = Path(reuse)
+            cmake_args = [a for a in cmake_args if not a.startswith(("-G", "-DCMAKE_MAKE_PROGRAM", "-DCMAKE_BUILD_TYPE"))]
+        else:
+            build_temp = Path(self.build_temp) / ext.name
+            build_temp.mkdir(parents=True, exist_ok=True)
 
+        # the module is the target apib11 of the main CMakeLists.txt (whole library built first)
         subprocess.run(
             ["cmake", ext.sourcedir, *cmake_args], cwd=build_temp, check=True
         )
         subprocess.run(
-            ["cmake", "--build", ".", *build_args], cwd=build_temp, check=True
+            ["cmake", "--build", ".", "--target", "apib11", *build_args], cwd=build_temp, check=True
         )
 
 
@@ -152,7 +158,7 @@ setup(
     description="MicMac v2 Python API",
     #long_description="",
     py_modules=['MMVII'],
-    ext_modules=[CMakeExtension("_"+module_name)],
+    ext_modules=[CMakeExtension("_"+module_name, sourcedir="..")],
     cmdclass={"build_ext": CMakeBuild},
     zip_safe=False,
     data_files = [
