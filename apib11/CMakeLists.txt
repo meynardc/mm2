@@ -1,13 +1,24 @@
-# Python API of MMVII (pybind11). Subdirectory of the main build, never configured alone:
-#   ninja apib11        builds the module _MMVII in apib11/ (or APIB11_OUTPUT_DIR); PYTHONPATH=<repo>/apib11 then runs it
-#   ninja apib11_deps   conda install of the missing tools (python pip doxygen pybind11 numpy), then reconfigure
-# The tools are looked for here without failing: the configure of MMVII does not need them, only "ninja apib11" does.
+# Python API of MMVII (pybind11). Subdirectory of the main build, never configured alone. Targets (never built by default):
+#   apib11          the module _MMVII in apib11/ (APIB11_OUTPUT_DIR); PYTHONPATH=<repo>/apib11 then runs it
+#   apib11_install  + a local wheel (module, path of this checkout) installed with pip in the Python of the build
+#                   (APIB11_INSTALL_PYTHON: another python of the same version, e.g. a venv)
+#   apib11_wheel    + a standalone wheel, usable without the checkout in a conda environment (make_wheel.py)
+#   apib11_deps     only the installation of the missing tools (conda), see below
+# The tools are looked for here without failing: the configure of MMVII does not need them. If one is missing the
+# three targets install it first (conda, refused if an installed package would change: apib11_auto.cmake).
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   message(FATAL_ERROR "apib11 is built from the main CMakeLists.txt: cmake -S .. then ninja apib11")
 endif()
 
 set(APIB11_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "directory of the python module _MMVII (setup.py gives its own; MMVII.py is copied there if not this directory)")
+set(APIB11_WHEEL_DIR "${CMAKE_CURRENT_BINARY_DIR}/dist" CACHE PATH "directory of the standalone wheel (apib11_wheel)")
+set(APIB11_INSTALL_PYTHON "" CACHE FILEPATH "python in which apib11_install installs (same version as the build); default: the python of the build")
+set(APIB11_VERSION "0.0.3" CACHE STRING "version of the wheels (same as setup.py)")
 set(APIB11_PACKAGES python pip doxygen pybind11 numpy)
+if(UNIX AND NOT APPLE)
+  list(APPEND APIB11_PACKAGES patchelf)  # standalone wheel: relative rpath
+endif()
+string(REPLACE ";" " " apib11_pkg_text "${APIB11_PACKAGES}")
 
 # ---- Python of the conda environment (cached prefix, works outside the activated environment), else the one found by CMake
 if(MMVII_DEPS STREQUAL "conda" AND NOT Python_EXECUTABLE)
@@ -31,8 +42,11 @@ if(Python_EXECUTABLE)
 endif()
 find_package(pybind11 CONFIG QUIET)
 
-# ---- doxygen (docstrings of the module)
+# ---- doxygen (docstrings of the module), patchelf (standalone wheel, Linux)
 find_package(Doxygen QUIET)
+if(UNIX AND NOT APPLE)
+  find_program(APIB11_PATCHELF patchelf HINTS "${MMVII_CONDA_PREFIX}/bin")
+endif()
 
 set(apib11_missing "")
 if(NOT Python_Interpreter_FOUND)
@@ -46,44 +60,42 @@ endif()
 if(NOT DOXYGEN_FOUND)
   list(APPEND apib11_missing "doxygen")
 endif()
+if(UNIX AND NOT APPLE AND NOT APIB11_PATCHELF)
+  list(APPEND apib11_missing "patchelf")
+endif()
+string(REPLACE ";" ", " apib11_missing_text "${apib11_missing}")
 
-string(REPLACE ";" " " apib11_pkg_text "${APIB11_PACKAGES}")
+if(NOT EXAMPLE_VERSION_INFO)
+  set(EXAMPLE_VERSION_INFO "${APIB11_VERSION}")
+endif()
 
-# ---- apib11_deps : install the missing tools (conda only), refused if it would change an installed package
+# ---- installation of the missing tools (conda only), run by apib11_auto.cmake
 set(apib11_conda_hints "${MMVII_CONDA_PREFIX}/../../bin" "${MMVII_CONDA_PREFIX}/../../condabin"
                        "${MMVII_CONDA_PREFIX}/../../Scripts" "${MMVII_CONDA_PREFIX}/bin")
 if(DEFINED ENV{CONDA_EXE})
   get_filename_component(apib11_conda_exe_dir "$ENV{CONDA_EXE}" DIRECTORY)
   list(INSERT apib11_conda_hints 0 "${apib11_conda_exe_dir}")
 endif()
-if(NOT EXAMPLE_VERSION_INFO)
-  set(EXAMPLE_VERSION_INFO "0.0.0")  # setup.py gives the real one
-endif()
 if(MMVII_DEPS STREQUAL "conda")
   find_program(APIB11_CONDA NAMES conda conda.exe conda.bat HINTS ${apib11_conda_hints})
-  if(APIB11_CONDA)
-    add_custom_target(apib11_deps
-      COMMAND ${CMAKE_COMMAND} -DCONDA=${APIB11_CONDA} -DPREFIX=${MMVII_CONDA_PREFIX}
-              "-DPACKAGES=${APIB11_PACKAGES}" -P ${CMAKE_CURRENT_SOURCE_DIR}/apib11_deps.cmake
-      COMMAND ${CMAKE_COMMAND} ${CMAKE_BINARY_DIR}
-      COMMENT "Installing the tools of apib11 in ${MMVII_CONDA_PREFIX}, then reconfiguring"
-      USES_TERMINAL VERBATIM)
-  endif()
 endif()
-if(NOT TARGET apib11_deps)
-  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/apib11_deps_none.cmake
-       "message(FATAL_ERROR \"apib11_deps needs MMVII_DEPS=conda and the conda command. Install: ${apib11_pkg_text}, then reconfigure\")\n")
-  add_custom_target(apib11_deps COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/apib11_deps_none.cmake)
-endif()
+string(REPLACE ";" "," apib11_pkg_csv "${APIB11_PACKAGES}")  # a ; would split the argument
+set(apib11_auto_args -DCONDA=${APIB11_CONDA} -DPREFIX=${MMVII_CONDA_PREFIX} "-DPACKAGES=${apib11_pkg_csv}"
+    "-DMISSING=${apib11_missing_text}" -DBUILD_DIR=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG>)
+function(apib11_install_tools name)
+  add_custom_target(${name}
+    COMMAND ${CMAKE_COMMAND} ${apib11_auto_args} -DTARGET=${ARGN} -P ${CMAKE_CURRENT_SOURCE_DIR}/apib11_auto.cmake
+    COMMENT "apib11: tools missing (${apib11_missing_text}), installing them first"
+    USES_TERMINAL VERBATIM)
+endfunction()
+apib11_install_tools(apib11_deps)   # no target after the installation: install and reconfigure only
 
-# ---- missing tool: apib11 only says what to do, the configure stays successful
+# ---- missing tool: the targets install them, reconfigure and build themselves; the configure stays successful
 if(apib11_missing)
-  string(REPLACE ";" ", " apib11_missing_text "${apib11_missing}")
-  string(REPLACE ";" " " apib11_pkg_text "${APIB11_PACKAGES}")
-  message(STATUS "apib11 not available (missing: ${apib11_missing_text}), see: ninja apib11_deps")
-  file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/apib11_missing.cmake
-       "message(FATAL_ERROR \"apib11: missing ${apib11_missing_text}. Run: ninja apib11_deps (conda install of ${apib11_pkg_text}, then reconfigure)\")\n")
-  add_custom_target(apib11 COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_BINARY_DIR}/apib11_missing.cmake)
+  message(STATUS "apib11: missing ${apib11_missing_text}, installed by ninja apib11 (conda) when needed")
+  foreach(t apib11 apib11_install apib11_wheel apib11_wheel_portable)
+    apib11_install_tools(${t} ${t})
+  endforeach()
   return()
 endif()
 
@@ -115,3 +127,44 @@ if(NOT APIB11_OUTPUT_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 add_custom_target(apib11 DEPENDS _MMVII MMVII COMMENT "Python module of MMVII in ${APIB11_OUTPUT_DIR}")
+
+# ---- wheels, made by make_wheel.py with the python of the build (its tags are the ones of the wheel)
+set(apib11_wheel_args ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_wheel.py --version ${APIB11_VERSION}
+    --module $<TARGET_FILE:_MMVII> --pyfile ${CMAKE_CURRENT_SOURCE_DIR}/MMVII.py --root ${CMAKE_SOURCE_DIR}
+    --binary $<TARGET_FILE:MMVII>)
+set(apib11_install_python "${APIB11_INSTALL_PYTHON}")
+if(NOT apib11_install_python)
+  set(apib11_install_python "${Python_EXECUTABLE}")
+endif()
+add_custom_target(apib11_install
+  COMMAND ${apib11_wheel_args} --kind local --out ${CMAKE_CURRENT_BINARY_DIR}/local --install ${apib11_install_python}
+  COMMENT "Local wheel of apib11 installed with ${apib11_install_python}" VERBATIM)
+add_dependencies(apib11_install apib11)
+
+set(apib11_standalone_args "")
+if(CMAKE_STRIP AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  list(APPEND apib11_standalone_args --strip ${CMAKE_STRIP})
+endif()
+if(APIB11_PATCHELF)
+  list(APPEND apib11_standalone_args --patchelf ${APIB11_PATCHELF})
+endif()
+if(MMVII_DEPS STREQUAL "conda")
+  list(APPEND apib11_standalone_args --conda-prefix ${MMVII_CONDA_PREFIX})
+endif()
+add_custom_target(apib11_wheel
+  COMMAND ${apib11_wheel_args} --kind standalone --out ${APIB11_WHEEL_DIR} ${apib11_standalone_args}
+  COMMENT "Standalone wheel of apib11 in ${APIB11_WHEEL_DIR}" VERBATIM)
+add_dependencies(apib11_wheel apib11)
+
+# portable wheel (Linux, macOS, Windows): libraries bundled afterwards by auditwheel / delocate / delvewheel (CI)
+set(apib11_portable_args "")
+if(CMAKE_STRIP AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  list(APPEND apib11_portable_args --strip ${CMAKE_STRIP})
+endif()
+if(MMVII_DEPS STREQUAL "conda")
+  list(APPEND apib11_portable_args --conda-prefix ${MMVII_CONDA_PREFIX})
+endif()
+add_custom_target(apib11_wheel_portable
+  COMMAND ${apib11_wheel_args} --kind portable --out ${CMAKE_CURRENT_BINARY_DIR}/portable ${apib11_portable_args}
+  COMMENT "Portable wheel of apib11 (libraries not bundled yet) in ${CMAKE_CURRENT_BINARY_DIR}/portable" VERBATIM)
+add_dependencies(apib11_wheel_portable apib11)

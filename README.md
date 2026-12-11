@@ -141,18 +141,28 @@ Tested on Ubuntu 24.04 and 26.04.
 Bench passes if it does not end with a fatal error block.
 
 ## Python API (apib11)
-The Python module is a target of the main build, `apib11`, never built by default: nothing special is needed when configuring MMVII.
-It needs Python, pybind11 and numpy, and **doxygen**, which generates its documentation (`help()` in Python).
+The Python module is built by targets of the main build, never built by default: nothing special is needed when configuring MMVII.
+It needs Python, pybind11, numpy and **doxygen** (documentation, `help()` in Python), and patchelf on Linux. With `MMVII_DEPS=conda`
+the targets install what is missing in the conda environment of the build (refused if conda would change an installed package).
+The module is built for the **Python of the build**: configure from the environment (conda env, venv...) whose Python you want, or give `-DPython_EXECUTABLE=`.
 
-- In the `mmvii` environment, from the build directory of MMVII:
-	```bash
-	ninja apib11_deps      # only once: conda install of python pip doxygen pybind11 numpy, then reconfigure
-	ninja apib11           # builds apib11/_MMVII*.so, after MMVII and its library if needed
-	PYTHONPATH=$PWD/../apib11 python -c "import MMVII"      # (adapt the path to the build directory)
-	```
-	`apib11_deps` refuses to install if conda would change a package already present (`gdal`, `proj`...). Without the tools, `ninja apib11` stops with that hint.
-- A wheel: `cd apib11 && pip wheel . --no-deps -w dist/` (builds the whole library in a temporary directory; `MMVII_BUILD_DIR=<builddir>` reuses an existing build directory instead).
+From the build directory of MMVII (after `ninja full` on a fresh checkout):
 
+```bash
+ninja apib11            # the module, apib11/_MMVII*.so; PYTHONPATH=<checkout>/apib11 python -c "import MMVII"
+ninja apib11_install    # + local wheel (needs this checkout and the build environment), installed with pip in the Python of the build
+ninja apib11_wheel      # standalone wheel, usable without the checkout: <builddir>/apib11/dist/
+```
+`apib11_install` installs in another Python of the same version (a venv...) with `-DAPIB11_INSTALL_PYTHON=<venv>/bin/python`; `pip uninstall MMVII` removes it.
+
+The standalone wheel (Linux, conda) does not contain the shared libraries: it uses those of the conda environment where it is installed.
+`dist/mmvii-runtime.txt` lists the conda packages that environment needs:
+```bash
+conda create -n my_env --file dist/mmvii-runtime.txt pip       # or: conda install -n my_env --file dist/mmvii-runtime.txt
+conda activate my_env
+pip install dist/mmvii-*.whl
+python -c "import MMVII"
+```
 See [apib11/README.md](apib11/README.md) for the use of the module.
 
 ## Building in a container image

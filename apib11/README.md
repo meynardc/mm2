@@ -5,54 +5,42 @@ MicMac v2 Python3 API
 Dependencies
 ------------
 
-Python, pybind11, numpy and doxygen (generates the documentation of the module), see "Python API (apib11)" in the main README.md.
-In the build directory of MMVII, once (conda install in the environment of the build, then reconfigure):
-
-    ninja apib11_deps
+Python, pybind11, numpy and doxygen (generates the documentation of the module), patchelf on Linux. With the conda
+environment of the build (MMVII_DEPS=conda), the targets below install them when missing (`ninja apib11_deps` does only that).
 
 
-Compilation
------------
+Compilation, installation
+-------------------------
 
-The module is the target `apib11` of the main build, in the build directory of MMVII (`make apib11` as well):
+In the build directory of MMVII (`make` instead of `ninja` works too), from the environment of the Python you want
+(the module is built for one version of Python; `-DPython_EXECUTABLE=` to choose another):
 
-    ninja apib11
+    ninja apib11            the module _MMVII*.so in this directory (APIB11_OUTPUT_DIR);
+                            to use it from the sources: PYTHONPATH=<this directory> python -c "import MMVII"
+    ninja apib11_install    + a local wheel (module + path of this checkout), installed with pip in the Python of the build,
+                            or in -DAPIB11_INSTALL_PYTHON=<python of a venv of the same version>
+    ninja apib11_wheel      a standalone wheel in <builddir>/apib11/dist (see below)
+    ninja apib11_wheel_portable   wheel in <builddir>/apib11/portable whose libraries are bundled afterwards by auditwheel
+                            (Linux), delocate (macOS) or delvewheel (Windows): any Python, no conda (made by the CI)
 
-It builds MMVII and its library if needed, then `_MMVII*.so` in this directory (`APIB11_OUTPUT_DIR` changes it).
-To use it from the sources: `PYTHONPATH=<this directory> python -c "import MMVII"`.
-
-A wheel, in this directory and the conda environment (builds the whole library in a temporary directory,
-`MMVII_BUILD_DIR=<builddir>` reuses an existing build directory):
-
-    pip wheel . --no-deps -w dist/
-
-With MMVII_DEPS=system, give it to CMake:
-
-    CMAKE_ARGS="-DMMVII_DEPS=system" pip wheel . --no-deps -w dist/
+The local wheel works on this machine only, as long as the checkout and the conda environment of the build exist.
+Uninstall: `pip uninstall MMVII`.
 
 
-Installation
-------------
+Standalone wheel
+----------------
 
-    pip install --force-reinstall dist/mmvii*.whl
+`<builddir>/apib11/dist/mmvii-*.whl` contains the module, a stripped `MMVII` binary and its resources (`mmvii_data/`):
+it is installed without the checkout. Linux and conda only for now. The shared libraries (GDAL, PROJ, PDAL...) are not in the wheel:
+the module finds those of the conda environment where it is installed (relative rpath). `dist/mmvii-runtime.txt` lists the conda
+packages (as they are in the build environment) that this environment needs:
 
+    conda create -n my_env --file mmvii-runtime.txt pip
+    conda activate my_env
+    pip install mmvii-*.whl
 
-Distribution
-------------
-
-The file dist/MMVII-*.whl, created at compilation, can be distributed to machines with same OS, architecture and python version.
-
-This file contains all the necessary files to run the module:
-MMVII does not have to be installed on the machine to use the python module.
-Not yet true: the module loads shared libraries (PDAL, and with conda all of them) from the build machine, so the wheel only runs where it was built.
-
-It can be installed with:
-
-    pip3 install MMVII-*.whl
-
-Upgrade pip if needed:
-
-    python3 -m pip install --upgrade pip
+The wheel of the pip/PyPI world (any Python, libraries bundled) is made by the CI (`.github/workflows/conda_build.yml`, one wheel
+per Python 3.10-3.13 and per OS, tested in a clean runner without conda; artifacts only, nothing published). Not run yet.
 
 
 Usage
