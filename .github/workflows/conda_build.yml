@@ -1,0 +1,122 @@
+name: Build and test MMVII (conda-forge dependencies)
+
+# Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, Windows .zip, and Python
+# wheels (one per Python version) that carry their shared libraries, tested in a clean runner without conda.
+# Nothing is published: the results are workflow artifacts. Manual run: Actions > this workflow > Run workflow.
+
+on:
+  push:
+    branches: ['cm-*']
+  workflow_dispatch:
+
+env:
+  PY_VERSIONS: "3.10 3.11 3.12 3.13"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash -el {0}
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Conda environment (environment.yml)
+      uses: conda-incubator/setup-miniconda@v4
+      with:
+        miniforge-version: latest
+        environment-file: environment.yml
+        activate-environment: mmvii
+        conda-remove-defaults: true
+
+    - name: Tools of the Python API
+      # nothing needed at configure time; installed here only to keep conda quiet during the builds below
+      run: conda install -y -q doxygen ${{ runner.os == 'Linux' && 'patchelf' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
+
+    - name: Configure
+      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+    - name: Build MMVII (generated code, then library and executable)
+      run: ninja -C build -k 0 full
+
+    - name: MMVII Bench 1
+      working-directory: bin
+      run: ./MMVII Bench 1
+
+    - name: Zip of the Windows redistribution
+      if: runner.os == 'Windows'
+      run: |
+        pip install pefile
+        python .github/scripts/package_zip.py . "$CONDA_PREFIX" dist-zip
+        7z a mmvii_windows.zip ./dist-zip/MMVII
+
+    - name: Python wheels (one build of the module per Python version)
+      run: |
+        mkdir -p wheelhouse raw
+        for V in $PY_VERSIONS; do
+          conda create -y -q -n py$V python=$V pybind11 numpy
+          PY=$(conda run -n py$V python -c "import sys; print(sys.executable)" | tr -d '\r')
+          if [ "$RUNNER_OS" = Windows ]; then PY=$(cygpath -m "$PY"); fi
+          # same build directory: only the module is compiled again, the library objects are reused
+          cmake -S . -B build -U'*Python*' -U'*pybind11*' -DPython_EXECUTABLE="$PY"
+          ninja -C build apib11_wheel_portable ${{ runner.os == 'Linux' && 'apib11_wheel' || '' }}
+          cp build/apib11/portable/*.whl raw/
+          if [ "$RUNNER_OS" = Linux ]; then
+            mkdir -p wheelhouse/conda-$V && cp build/apib11/dist/* wheelhouse/conda-$V/
+          fi
+        done
+        ls -l raw
+
+    - name: Bundle the shared libraries in the wheels
+      run: |
+        python -m pip install ${{ runner.os == 'Linux' && 'auditwheel' || runner.os == 'macOS' && 'delocate' || 'delvewheel' }}
+        for W in raw/*.whl; do
+          case "$RUNNER_OS" in
+            # --disable-isa-ext-check: the linker marks the executable as needing x86_64_v3, probably through a static library
+            Linux)   LD_LIBRARY_PATH="$CONDA_PREFIX/lib" auditwheel repair --disable-isa-ext-check -w wheelhouse "$W" ;;
+            macOS)   DYLD_LIBRARY_PATH="$CONDA_PREFIX/lib" delocate-wheel -w wheelhouse -v "$W" ;;
+            Windows) delvewheel repair --add-path "$CONDA_PREFIX/Library/bin" -w wheelhouse "$W" ;;
+          esac
+        done
+        ls -lR wheelhouse
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: wheels-${{ runner.os }}
+        path: wheelhouse
+    - uses: actions/upload-artifact@v6
+      if: runner.os == 'Windows'
+      with:
+        name: mmvii-windows-zip
+        path: mmvii_windows.zip
+
+  test_wheels:
+    # clean runner, no conda: the wheel only, installed in the Python of the user
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+    - uses: actions/checkout@v6   # only for the example and its test data
+    - uses: actions/setup-python@v6
+      with:
+        python-version: ${{ matrix.python-version }}
+    - uses: actions/download-artifact@v8
+      with:
+        name: wheels-${{ runner.os }}
+        path: wheelhouse
+    - name: Install the wheel of this Python and run an example
+      shell: bash
+      run: |
+        TAG=cp$(python -c "import sys; print(f'{sys.version_info.major}{sys.version_info.minor}')")
+        python -m pip install numpy wheelhouse/mmvii-*-$TAG-$TAG-*.whl
+        cd apib11/examples && python ex_test.py && python ex_camera_ori.py
