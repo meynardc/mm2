@@ -113,7 +113,7 @@ add_custom_command(OUTPUT "${apib11_docstrings}"
 
 # ---- the module, built from the objects of the library (same flags and definitions as MMVII)
 file(GLOB apib11_srcs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
-pybind11_add_module(_MMVII ${apib11_srcs} "${apib11_docstrings}")
+pybind11_add_module(_MMVII EXCLUDE_FROM_ALL ${apib11_srcs} "${apib11_docstrings}")
 target_include_directories(_MMVII PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}")
 target_link_libraries(_MMVII PRIVATE P2007_object)
 target_compile_definitions(_MMVII PRIVATE VERSION_INFO=${EXAMPLE_VERSION_INFO})
