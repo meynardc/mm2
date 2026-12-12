@@ -3,6 +3,7 @@
 # Options, in the same environment:
 #   vMMVII : conda install qt6-main
 #   apib11 : ninja apib11_deps (installs python pip doxygen pybind11 numpy in this environment)
+#   fast linker (Linux only, used automatically when present) : conda install mold
 #   OpenMP with clang (macOS) : conda install llvm-openmp
 name: mmvii
 channels:

@@ -37,7 +37,7 @@ jobs:
 
     - name: Tools of the Python API
       # doxygen: docstrings of the module; pip: to install the repair tools of the wheels (the environment has none)
-      run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
+      run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf mold' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
 
     - name: Compiler
       run: ${CXX:-c++} --version || true
