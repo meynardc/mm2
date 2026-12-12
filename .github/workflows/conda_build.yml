@@ -2,11 +2,13 @@ name: Build and test MMVII (conda-forge dependencies)
 
 # Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, Windows .zip, and Python
 # wheels (one per Python version) that carry their shared libraries, tested in a clean runner without conda.
-# Nothing is published: the results are workflow artifacts. Manual run: Actions > this workflow > Run workflow.
+# Nothing is published: the results are workflow artifacts.
+# Triggered by a push to a branch named ci-*, e.g.  git push <remote> my-branch:ci-my-branch  (other pushes run nothing);
+# the manual run (Actions > Run workflow) exists only once this file is on the default branch.
 
 on:
   push:
-    branches: ['cm-*']
+    branches: ['ci-*']
   workflow_dispatch:
 
 env:
