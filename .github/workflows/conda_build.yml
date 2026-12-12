@@ -37,9 +37,14 @@ jobs:
         activate-environment: mmvii
         conda-remove-defaults: true
 
+    - name: Clang 22 (macOS)
+      # libE57Format.a (LTO) is built by LLVM 22; the metapackages c-compiler/cxx-compiler pin clang 21
+      if: runner.os == 'macOS'
+      run: conda remove -y -q --force c-compiler cxx-compiler
+
     - name: Tools of the Python API
       # doxygen: docstrings of the module; pip: to install the repair tools of the wheels (the environment has none)
-      run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf mold' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp clangxx=22 clang=22 llvm-tools=22 "ld64=*=llvm22*" "cctools=*=llvm22*"' || '' }}
+      run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf mold' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp clang_osx-arm64=22 clangxx_osx-arm64=22 llvm-tools=22 "ld64=*=llvm22*" "cctools=*=llvm22*"' || '' }}
 
     - name: Compiler
       run: ${CXX:-c++} --version || true
