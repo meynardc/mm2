@@ -89,6 +89,17 @@ jobs:
     - name: Bundle the shared libraries in the wheels
       run: |
         python -m pip install ${{ runner.os == 'Linux' && 'auditwheel' || runner.os == 'macOS' && 'delocate' || 'delvewheel' }}
+        if [ "$RUNNER_OS" = Linux ]; then
+          # manylinux leaves libexpat/libz to the system, too old on some hosts for libgdal: bundle them too
+          python - <<'EOF'
+        import auditwheel, json, pathlib
+        p = pathlib.Path(auditwheel.__file__).parent / "policy" / "manylinux-policy.json"
+        d = json.load(open(p))
+        for pol in d:
+            pol["lib_whitelist"] = [l for l in pol["lib_whitelist"] if l not in ("libexpat.so.1", "libz.so.1")]
+        json.dump(d, open(p, "w"))
+        EOF
+        fi
         for W in raw/*.whl; do
           case "$RUNNER_OS" in
             # --disable-isa-ext-check: the linker marks the executable as needing x86_64_v3, probably through a static library
