@@ -15,7 +15,9 @@ shutil.copy2(root / "bin" / "MMVII.exe", dest / "bin")
 # DLL closure: imports found in the environment are copied, the others are Windows system DLLs
 todo, done = [dest / "bin" / "MMVII.exe"], set()
 while todo:
-    for entry in pefile.PE(str(todo.pop()), fast_load=False).DIRECTORY_ENTRY_IMPORT:
+    pe = pefile.PE(str(todo.pop()))
+    # a DLL without imports has no such attribute; delay-loaded DLLs are listed apart
+    for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", []) + getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", []):
         name = entry.dll.decode()
         key = name.lower()
         if key in done:

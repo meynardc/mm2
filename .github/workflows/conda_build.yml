@@ -39,13 +39,17 @@ jobs:
       # doxygen: docstrings of the module; pip: to install the repair tools of the wheels (the environment has none)
       run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp' || '' }}
 
+    - name: Compiler
+      run: ${CXX:-c++} --version || true
+
     - name: Configure
       run: cmake -S . -B build ${{ runner.os != 'Windows' && '-G Ninja' || '' }} -DCMAKE_BUILD_TYPE=Release
 
     # --build also works with the Visual Studio generator of Windows, where the nested build of the target full
     # is fine (with Ninja it regenerates build.ninja while the outer ninja holds it: "Permission denied")
     - name: Build MMVII (full)
-      run: cmake --build build --config Release --target full
+      # -k 0 (Ninja only): every compilation error in one run, not the first one
+      run: cmake --build build --config Release --target full ${{ runner.os != 'Windows' && '-- -k 0' || '' }}
 
     - name: MMVII Bench 1
       working-directory: bin
