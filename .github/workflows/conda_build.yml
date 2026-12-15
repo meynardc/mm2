@@ -13,6 +13,11 @@ on:
 
 env:
   PY_VERSIONS: "3.10 3.11 3.12 3.13"
+  # compiler cache, kept between runs by actions/cache (see the steps "ccache")
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPILERCHECK: content   # the compilers come from conda: modification times differ at each run
+  CCACHE_MAXSIZE: 1G
 
 jobs:
   build:
@@ -46,19 +51,43 @@ jobs:
 
     - name: Tools of the Python API
       # doxygen: docstrings of the module; pip: to install the repair tools of the wheels (the environment has none)
-      run: conda install -y -q pip doxygen ${{ runner.os == 'Linux' && 'patchelf mold' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp clang_osx-arm64=22 clangxx_osx-arm64=22 llvm-tools=22 "ld64=*=llvm22*" "cctools=*=llvm22*"' || '' }}
+      run: conda install -y -q pip doxygen ccache ${{ runner.os == 'Linux' && 'patchelf mold' || '' }} ${{ runner.os == 'macOS' && 'llvm-openmp clang_osx-arm64=22 clangxx_osx-arm64=22 llvm-tools=22 "ld64=*=llvm22*" "cctools=*=llvm22*"' || '' }}
 
     - name: Compiler
       run: ${CXX:-c++} --version || true
 
+    - name: ccache, restore
+      # one cache per OS, a new entry per run (the most recent one of the OS is restored, the oldest are evicted by GitHub)
+      uses: actions/cache/restore@v4
+      with:
+        path: .ccache
+        key: ccache-${{ runner.os }}-${{ github.run_id }}
+        restore-keys: ccache-${{ runner.os }}-
+
+    - name: ccache, statistics reset
+      run: ccache --zero-stats && ccache --show-config | grep -E "(cache_dir|base_dir|max_size|compiler_check) " || true
+
     - name: Configure
-      run: cmake -S . -B build ${{ runner.os != 'Windows' && '-G Ninja' || '' }} -DCMAKE_BUILD_TYPE=Release
+      # Ninja (Linux, macOS): ccache is the compiler launcher. Visual Studio (Windows) has no launcher: ccache, renamed cl.exe,
+      # replaces the compiler tool of MSBuild, which then starts one cl.exe per file (UseMultiToolTask)
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          mkdir -p ccache-cl && cp "$(command -v ccache)" ccache-cl/cl.exe
+          GEN_ARGS=("-DCMAKE_VS_GLOBALS=UseMultiToolTask=true;CLToolExe=cl.exe;CLToolPath=$(cygpath -m "$PWD/ccache-cl");TrackFileAccess=false")
+        else
+          GEN_ARGS=(-G Ninja -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+        fi
+        cmake -S . -B build "${GEN_ARGS[@]}" -DCMAKE_BUILD_TYPE=Release
 
     # --build also works with the Visual Studio generator of Windows, where the nested build of the target full
     # is fine (with Ninja it regenerates build.ninja while the outer ninja holds it: "Permission denied")
     - name: Build MMVII (full)
       # -k 0 (Ninja only): every compilation error in one run, not the first one
       run: cmake --build build --config Release --target full ${{ runner.os != 'Windows' && '-- -k 0' || '' }}
+
+    - name: ccache, statistics
+      if: always()
+      run: ccache --show-stats
 
     - name: MMVII Bench 1
       working-directory: bin
@@ -131,6 +160,14 @@ jobs:
           esac
         done
         ls -lR wheelhouse
+
+    - name: ccache, save
+      # also after a failure: the objects compiled so far are kept
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: .ccache
+        key: ccache-${{ runner.os }}-${{ github.run_id }}
 
     - uses: actions/upload-artifact@v6
       with:
