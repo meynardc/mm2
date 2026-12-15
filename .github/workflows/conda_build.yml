@@ -140,16 +140,13 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
       continue-on-error: true
-      run: gh release delete ${{ runner.os }}_MMVII_build -y --cleanup-tag
+      run: for i in 1 2 3; do gh release delete ${{ runner.os }}_MMVII_build -y --cleanup-tag && break; sleep 10; done
 
     - name: Upload the redistribution to the release
-      uses: softprops/action-gh-release@v3
-      with:
-        name: '${{ runner.os }} MMVII build - Latest'
-        tag_name: ${{ runner.os }}_MMVII_build
-        make_latest: false
-        token: ${{ secrets.GITHUB_TOKEN }}
-        files: ${{ env.ARCHIVE }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh release create ${{ runner.os }}_MMVII_build "${{ env.ARCHIVE }}" --title '${{ runner.os }} MMVII build - Latest' --notes '' --latest=false
 
     # the documentation alone is published from Linux only (it is also inside every redistribution)
     - name: Remove previous documentation release
@@ -161,13 +158,10 @@ jobs:
 
     - name: Upload the documentation to the release
       if: runner.os == 'Linux'
-      uses: softprops/action-gh-release@v3
-      with:
-        name: 'MMVII Documentation - Latest'
-        tag_name: MMVII_Documentation
-        make_latest: false
-        token: ${{ secrets.GITHUB_TOKEN }}
-        files: build/Doc/Doc2007_a4.pdf
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: gh release create MMVII_Documentation "build/Doc/Doc2007_a4.pdf" --title 'MMVII Documentation - Latest' --notes '' --latest=false
 
     - name: Python wheels (one build of the module per Python version)
       run: |
