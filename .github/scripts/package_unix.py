@@ -66,11 +66,15 @@ if LINUX:
         run("patchelf", "--set-rpath", "$ORIGIN", f)
 else:
     def retarget(f, rpath):
+        have = []
         for line in run("otool", "-l", f).splitlines():
             m = re.match(r"\s*path (\S+) \(offset", line)
             if m and prefix.as_posix() in m.group(1):
                 run("install_name_tool", "-delete_rpath", m.group(1), f)
-        run("install_name_tool", "-add_rpath", rpath, f)
+            elif m:
+                have.append(m.group(1))
+        if rpath not in have:   # add_rpath fails on a duplicate
+            run("install_name_tool", "-add_rpath", rpath, f)
         run("codesign", "--force", "--sign", "-", f)   # arm64 refuses a binary whose signature was invalidated
     retarget(dest / "bin" / "MMVII", "@executable_path/../lib")
     for f in (dest / "lib").iterdir():
