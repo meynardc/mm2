@@ -1,8 +1,8 @@
 name: Build and test MMVII (conda-forge dependencies)
 
-# Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, Windows .zip, and Python
+# Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, Windows redistribution, and Python
 # wheels (one per Python version) that carry their shared libraries, tested in a clean runner without conda.
-# Nothing is published: the results are workflow artifacts.
+# Artifacts (wheels), and the Windows zip always published in a release (the trigger branch decides when).
 # Triggered by a push to a branch named ci-*, e.g.  git push <remote> my-branch:ci-my-branch  (other pushes run nothing);
 # the manual run (Actions > Run workflow) exists only once this file is on the default branch.
 
@@ -22,6 +22,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
+    permissions:
+      contents: write   # release of the Windows zip
     defaults:
       run:
         shell: bash -el {0}
@@ -62,12 +64,32 @@ jobs:
       working-directory: bin
       run: ./MMVII Bench 1
 
-    - name: Zip of the Windows redistribution
+    - name: Stage of the Windows redistribution
       if: runner.os == 'Windows'
       run: |
         pip install pefile
         python .github/scripts/package_zip.py . "$CONDA_PREFIX" dist-zip
-        7z a mmvii_windows.zip ./dist-zip/MMVII
+
+    - name: Zip of the Windows redistribution (release)
+      if: runner.os == 'Windows'
+      run: 7z a mmvii_windows.zip ./dist-zip/MMVII
+
+    - name: Remove previous Windows MMVII build release
+      if: runner.os == 'Windows'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      continue-on-error: true
+      run: gh release delete Windows_MMVII_build -y --cleanup-tag
+
+    - name: Upload the Windows build to the release
+      if: runner.os == 'Windows'
+      uses: softprops/action-gh-release@v3
+      with:
+        name: 'Windows MMVII build - Latest'
+        tag_name: Windows_MMVII_build
+        make_latest: false
+        token: ${{ secrets.GITHUB_TOKEN }}
+        files: mmvii_windows.zip
 
     - name: Python wheels (one build of the module per Python version)
       run: |
@@ -115,10 +137,11 @@ jobs:
         name: wheels-${{ runner.os }}
         path: wheelhouse
     - uses: actions/upload-artifact@v6
+      # the directory, not a zip: the artifact is zipped once by GitHub
       if: runner.os == 'Windows'
       with:
-        name: mmvii-windows-zip
-        path: mmvii_windows.zip
+        name: mmvii-windows
+        path: dist-zip
 
   test_wheels:
     # clean runner, no conda: the wheel only, installed in the Python of the user

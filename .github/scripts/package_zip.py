@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stages the redistributable tree MMVII/ (binary, its DLLs from the conda environment, resources, PROJ/GDAL data).
+"""Stages the redistributable tree MMVII/ (binary, its DLLs from the conda environment, resources, PROJ data).
 usage: package_zip.py <checkout> <conda-prefix> <out-dir>      (Windows; needs: pip install pefile)"""
 import shutil, sys
 from pathlib import Path
@@ -32,8 +32,5 @@ print(len(done), "imported DLLs,", sum(1 for _ in (dest / "bin").glob("*.dll")),
 for d in ("MMVII-LocalParameters", "MMVII-RessourceDir", "MMVII-TestDir", "bash-completion"):
     shutil.copytree(root / d, dest / d, ignore=shutil.ignore_patterns("Tmp", "MMVII-LogFile.txt", "MMVII-Tmp-Dir-Glob"))
 shutil.copy2(root / "README.md", dest)
-for lib in ("proj", "gdal"):  # data found next to the DLLs (../share), set by MMVII-env.bat otherwise
-    src = prefix / "Library" / "share" / lib
-    if src.is_dir():
-        shutil.copytree(src, dest / "share" / lib)
-(dest / "MMVII-env.bat").write_text("@echo off\r\nset PROJ_DATA=%~dp0share\\proj\r\nset GDAL_DATA=%~dp0share\\gdal\r\nset PATH=%~dp0bin;%PATH%\r\n")
+# PROJ finds its data in ../share/proj relative to its DLL: no environment variable needed
+shutil.copytree(prefix / "Library" / "share" / "proj", dest / "share" / "proj")
