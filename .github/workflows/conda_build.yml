@@ -1,8 +1,9 @@
 name: Build and test MMVII (conda-forge dependencies)
 
-# Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, Windows redistribution, and Python
+# Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, redistribution archive, and Python
 # wheels (one per Python version) that carry their shared libraries, tested in a clean runner without conda.
-# Artifacts (wheels), and the Windows zip always published in a release (the trigger branch decides when).
+# Artifacts (wheels) and releases: Windows_MMVII_build (zip), Linux_MMVII_build and macOS_MMVII_build (tar.gz), MMVII_Documentation (pdf, built on
+# Linux only), always published (the trigger branch decides when).
 # Triggered by a push to a branch named ci-*, e.g.  git push <remote> my-branch:ci-my-branch  (other pushes run nothing);
 # the manual run (Actions > Run workflow) exists only once this file is on the default branch.
 
@@ -28,7 +29,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     permissions:
-      contents: write   # release of the Windows zip
+      contents: write   # releases
     defaults:
       run:
         shell: bash -el {0}
@@ -99,26 +100,72 @@ jobs:
         pip install pefile
         python .github/scripts/package_zip.py . "$CONDA_PREFIX" dist-zip
 
-    - name: Zip of the Windows redistribution (release)
+    - name: Zip of the Windows redistribution
       if: runner.os == 'Windows'
-      run: 7z a mmvii_windows.zip ./dist-zip/MMVII
+      run: |
+        7z a mmvii_windows.zip ./dist-zip/MMVII
+        echo "ARCHIVE=mmvii_windows.zip" >> "$GITHUB_ENV"
 
-    - name: Remove previous Windows MMVII build release
-      if: runner.os == 'Windows'
+    - name: Archive of the Linux and macOS redistribution
+      # the libraries of the conda environment are copied next to the binary (relative rpath): nothing to install
+      if: runner.os != 'Windows'
+      run: |
+        python .github/scripts/package_unix.py . "$CONDA_PREFIX" dist-unix
+        ARCHIVE=mmvii_$(echo "$RUNNER_OS" | tr A-Z a-z)_$(uname -m).tar.gz
+        tar czf "$ARCHIVE" -C dist-unix MMVII
+        echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+        ls -l "$ARCHIVE"
+
+    - name: Test the Linux archive in bare Ubuntu 24.04 and 26.04 containers
+      # no conda, no library of the host: only what the archive carries (SysCo uses the PROJ data of the archive)
+      if: runner.os == 'Linux'
+      run: |
+        mkdir test-archive && tar xzf "$ARCHIVE" -C test-archive
+        for V in 24.04 26.04; do
+          docker run --rm -w /tmp -v "$PWD/test-archive/MMVII:/mmvii" ubuntu:$V /mmvii/bin/MMVII Bench 1 'PatBench=SysCo'
+        done
+
+    - name: Test the macOS archive without conda
+      if: runner.os == 'macOS'
+      run: |
+        mkdir test-archive && tar xzf "$ARCHIVE" -C test-archive
+        cd test-archive/MMVII && env -i HOME="$HOME" PATH=/usr/bin:/bin bin/MMVII Bench 1 'PatBench=SysCo'
+
+    - name: Remove previous release of this redistribution
       env:
         GH_TOKEN: ${{ github.token }}
       continue-on-error: true
-      run: gh release delete Windows_MMVII_build -y --cleanup-tag
+      run: gh release delete ${{ runner.os }}_MMVII_build -y --cleanup-tag
 
-    - name: Upload the Windows build to the release
-      if: runner.os == 'Windows'
+    - name: Upload the redistribution to the release
       uses: softprops/action-gh-release@v3
       with:
-        name: 'Windows MMVII build - Latest'
-        tag_name: Windows_MMVII_build
+        name: '${{ runner.os }} MMVII build - Latest'
+        tag_name: ${{ runner.os }}_MMVII_build
         make_latest: false
         token: ${{ secrets.GITHUB_TOKEN }}
-        files: mmvii_windows.zip
+        files: ${{ env.ARCHIVE }}
+
+    - name: Main documentation (built on Linux only)
+      if: runner.os == 'Linux'
+      run: cmake --build build --target Doc
+
+    - name: Remove previous documentation release
+      if: runner.os == 'Linux'
+      env:
+        GH_TOKEN: ${{ github.token }}
+      continue-on-error: true
+      run: gh release delete MMVII_Documentation -y --cleanup-tag
+
+    - name: Upload the documentation to the release
+      if: runner.os == 'Linux'
+      uses: softprops/action-gh-release@v3
+      with:
+        name: 'MMVII Documentation - Latest'
+        tag_name: MMVII_Documentation
+        make_latest: false
+        token: ${{ secrets.GITHUB_TOKEN }}
+        files: build/Doc/Doc2007_a4.pdf
 
     - name: Python wheels (one build of the module per Python version)
       run: |
