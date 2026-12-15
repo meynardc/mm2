@@ -110,9 +110,12 @@ Tested on Ubuntu 24.04 and 26.04.
 	cd MMVII
 	conda env create -f environment.yml
 	conda activate mmvii
-	cmake -S . -B build -G Ninja
-	cmake --build build --target full
+	cmake -S . -B build
+	cmake --build build --config Release --target full
 	```
+	The generator (Visual Studio, found by conda) is the default. With **Visual Studio 2026 only** (no 2022 toolset installed),
+	conda still asks for the `v143` toolset: add `-T v145` to the first command. `-G Ninja` selects Ninja instead
+	(then `cmake --build build --target full`, no `--config`).
 	Run MMVII from the activated environment (it gives the `PATH` to the DLLs).
 - Add binaries to Windows `PATH` environment variable via **Advanced system settings** menu. Example of path (**adapt the path**):
 	```bash
