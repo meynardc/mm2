@@ -352,5 +352,6 @@ elseif(NOT HELP_PANDOC)
 endif()
 add_subdirectory(MMVII-RessourceDir/HelpByCmd)
 add_dependencies(MMVII HelpByCmd_opt)
+add_subdirectory(Doc)   # target Doc : main documentation (not built by default)
 
 
