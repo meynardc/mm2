@@ -3,7 +3,7 @@ name: Build and test MMVII (conda-forge dependencies)
 # Linux, macOS, Windows: build with the dependencies of environment.yml, MMVII Bench 1, redistribution archive, and Python
 # wheels (one per Python version) that carry their shared libraries, tested in a clean runner without conda.
 # Artifacts (wheels) and releases: Windows_MMVII_build (zip), Linux_MMVII_build and macOS_MMVII_build (tar.gz), MMVII_Documentation (pdf, built on
-# Linux only), always published (the trigger branch decides when).
+# Linux only, but built and packed on every OS), always published (the trigger branch decides when).
 # Triggered by a push to a branch named ci-*, e.g.  git push <remote> my-branch:ci-my-branch  (other pushes run nothing);
 # the manual run (Actions > Run workflow) exists only once this file is on the default branch.
 
@@ -94,11 +94,15 @@ jobs:
       working-directory: bin
       run: ./MMVII Bench 1
 
+    - name: Main documentation (every OS, tests the Doc target, goes in each redistribution)
+      run: cmake --build build --config Release --target Doc
+
     - name: Stage of the Windows redistribution
       if: runner.os == 'Windows'
       run: |
         pip install pefile
         python .github/scripts/package_zip.py . "$CONDA_PREFIX" dist-zip
+        mkdir dist-zip/MMVII/Doc && cp build/Doc/Doc2007_a4.pdf dist-zip/MMVII/Doc/
 
     - name: Zip of the Windows redistribution
       if: runner.os == 'Windows'
@@ -111,6 +115,7 @@ jobs:
       if: runner.os != 'Windows'
       run: |
         python .github/scripts/package_unix.py . "$CONDA_PREFIX" dist-unix
+        mkdir dist-unix/MMVII/Doc && cp build/Doc/Doc2007_a4.pdf dist-unix/MMVII/Doc/
         ARCHIVE=mmvii_$(echo "$RUNNER_OS" | tr A-Z a-z)_$(uname -m).tar.gz
         tar czf "$ARCHIVE" -C dist-unix MMVII
         echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
@@ -146,10 +151,7 @@ jobs:
         token: ${{ secrets.GITHUB_TOKEN }}
         files: ${{ env.ARCHIVE }}
 
-    - name: Main documentation (built on Linux only)
-      if: runner.os == 'Linux'
-      run: cmake --build build --target Doc
-
+    # the documentation alone is published from Linux only (it is also inside every redistribution)
     - name: Remove previous documentation release
       if: runner.os == 'Linux'
       env:
